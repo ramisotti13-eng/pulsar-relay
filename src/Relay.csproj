@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>PulsarRelay</RootNamespace>
+    <AssemblyName>PulsarRelay</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Relay self-registration into the STDB master-list. -->
+    <PackageReference Include="SpacetimeDB.ClientSDK" Version="2.5.*" />
+  </ItemGroup>
+
+  <!-- The STDB bindings live INSIDE this repo under module_bindings/ (deploy is
+       self-contained — no companion source needed). The SDK's default compile items
+       already pick them up since they're under the project directory, so there is NO
+       explicit <Compile Include>. Mirror of PULSAR/lobby/companion/module_bindings;
+       re-copy on a schema change (see README "Updating the bindings"). -->
+</Project>

@@ -1,0 +1,5 @@
+# Never commit the real environment (secrets: API key, public host) or build output.
+deploy/.env
+**/bin/
+**/obj/
+*.user

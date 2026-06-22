@@ -1,0 +1,38 @@
+# PULSAR NAT relay — standalone deployment (one relay per box).
+#
+# The relay is raw UDP (ENet game traffic) — NO TLS/Caddy needed. It only forwards
+# packets for sessions whose direct P2P hole-punch failed, and self-registers into the
+# official DB so the tool's server browser can list it (with live load) and auto-pick
+# the least-busy one.
+#
+# Topology: publish ONE UDP port (the game port). The relay connects OUT to the DB
+# over wss for registration/heartbeat — no inbound DB port here. Put this on its OWN
+# box, separate from the DB (the relay is the DDoS-exposed, bandwidth-heavy component).
+#
+# Setup:  cp .env.example .env  → edit  → docker compose up -d  → open the UDP port.
+
+services:
+  relay:
+    build:
+      context: ../src
+    container_name: pulsar-relay
+    environment:
+      PULSAR_RELAY_PORT: ${PULSAR_RELAY_PORT:-7777}
+      PULSAR_STATS_PORT: 7778                       # internal read-only stats (not published)
+
+      # Master-list self-registration (so the tool can see + auto-pick this relay).
+      PULSAR_RELAY_REGISTER: ${PULSAR_RELAY_REGISTER:-1}
+      PULSAR_STDB_URI: ${PULSAR_STDB_URI:?set the DB wss URI in .env}
+      PULSAR_STDB_DB: ${PULSAR_STDB_DB:-pulsar-lobby}
+      PULSAR_RELAY_NAME: ${PULSAR_RELAY_NAME:-Pulsar Relay}
+      PULSAR_RELAY_REGION: ${PULSAR_RELAY_REGION:-eu}
+      PULSAR_RELAY_PUBLIC_HOST: ${PULSAR_RELAY_PUBLIC_HOST:?set PUBLIC_HOST=ip:port in .env}
+      PULSAR_RELAY_APIKEY: ${PULSAR_RELAY_APIKEY:?set a secret API key in .env}
+
+      # Load reporting + protection (tunable per box).
+      PULSAR_RELAY_SOFT_CAP: ${PULSAR_RELAY_SOFT_CAP:-200}
+      PULSAR_RELAY_BW_BUDGET_MBPS: ${PULSAR_RELAY_BW_BUDGET_MBPS:-0}
+      PULSAR_RELAY_MAXBPS: ${PULSAR_RELAY_MAXBPS:-4000000}
+    ports:
+      - "${PULSAR_RELAY_PORT:-7777}:${PULSAR_RELAY_PORT:-7777}/udp"
+    restart: unless-stopped
