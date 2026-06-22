@@ -401,14 +401,13 @@ internal static class Program
                 if (registered && now - lastBeat >= RelayHeartbeatSeconds * 1000)
                 {
                     lastBeat = now;
-                    int  sess = _curSessions;
-                    long bps  = _curAggBps;
-                    int  loadPct = 0;
-                    if (SoftCap > 0)     loadPct = (int)Math.Min(100, sess * 100L / SoftCap);
-                    if (BwBudgetBps > 0) loadPct = Math.Max(loadPct, (int)Math.Min(100, bps * 100 / BwBudgetBps));
-                    bool accepting = (SoftCap <= 0 || sess < SoftCap)
-                                  && (BwBudgetBps <= 0 || bps < BwBudgetBps);
-                    try { conn.Reducers.RelayHeartbeat((uint)sess, (uint)Math.Max(0, SoftCap), (uint)loadPct, accepting); }
+                    // The live lobby module's relay_heartbeat takes NO arguments — it only
+                    // refreshes last_seen (the relay row carries no load columns). The old
+                    // bindings sent (sessions, soft_cap, load_pct, accepting), so every
+                    // heartbeat failed server-side ("Unrecognised extra bytes in the reducer
+                    // arguments") and the row got pruned after 60 s → the relay flickered.
+                    // Live load is still exposed locally via the stats port (PublishStats).
+                    try { conn.Reducers.RelayHeartbeat(); }
                     catch (Exception ex) { Console.WriteLine($"[relay] register: heartbeat failed: {ex.Message}"); }
                 }
                 Thread.Sleep(100);

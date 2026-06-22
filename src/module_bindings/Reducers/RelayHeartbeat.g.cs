@@ -12,12 +12,12 @@ namespace SpacetimeDB.Types
 {
     public sealed partial class RemoteReducers : RemoteBase
     {
-        public delegate void RelayHeartbeatHandler(ReducerEventContext ctx, uint sessions, uint softCap, uint loadPct, bool accepting);
+        public delegate void RelayHeartbeatHandler(ReducerEventContext ctx);
         public event RelayHeartbeatHandler? OnRelayHeartbeat;
 
-        public void RelayHeartbeat(uint sessions, uint softCap, uint loadPct, bool accepting)
+        public void RelayHeartbeat()
         {
-            conn.InternalCallReducer(new Reducer.RelayHeartbeat(sessions, softCap, loadPct, accepting));
+            conn.InternalCallReducer(new Reducer.RelayHeartbeat());
         }
 
         public bool InvokeRelayHeartbeat(ReducerEventContext ctx, Reducer.RelayHeartbeat args)
@@ -35,11 +35,7 @@ namespace SpacetimeDB.Types
                 return false;
             }
             OnRelayHeartbeat(
-                ctx,
-                args.Sessions,
-                args.SoftCap,
-                args.LoadPct,
-                args.Accepting
+                ctx
             );
             return true;
         }
@@ -51,32 +47,6 @@ namespace SpacetimeDB.Types
         [DataContract]
         public sealed partial class RelayHeartbeat : Reducer, IReducerArgs
         {
-            [DataMember(Name = "sessions")]
-            public uint Sessions;
-            [DataMember(Name = "soft_cap")]
-            public uint SoftCap;
-            [DataMember(Name = "load_pct")]
-            public uint LoadPct;
-            [DataMember(Name = "accepting")]
-            public bool Accepting;
-
-            public RelayHeartbeat(
-                uint Sessions,
-                uint SoftCap,
-                uint LoadPct,
-                bool Accepting
-            )
-            {
-                this.Sessions = Sessions;
-                this.SoftCap = SoftCap;
-                this.LoadPct = LoadPct;
-                this.Accepting = Accepting;
-            }
-
-            public RelayHeartbeat()
-            {
-            }
-
             string IReducerArgs.ReducerName => "relay_heartbeat";
         }
     }
