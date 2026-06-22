@@ -1,11 +1,11 @@
-# pulsar-relay — PULSAR NAT Relay (standalone)
+# pulsar-relay - PULSAR NAT Relay (standalone)
 
 The **NAT-fallback relay** for PULSAR co-op. P2P hole-punching is primary; the relay
 only forwards game traffic for sessions whose direct connection fails (symmetric NAT),
 and self-registers into the official DB so the tool's server browser can list it with
 **live load** and **auto-pick the least-busy** relay.
 
-The relay is **raw UDP** (ENet) — no TLS, no Caddy, no web layer. It connects *out* to
+The relay is **raw UDP** (ENet) - no TLS, no Caddy, no web layer. It connects *out* to
 the DB over `wss://` for registration/heartbeat only.
 
 ```
@@ -16,11 +16,11 @@ deploy/     docker-compose (relay only) + .env.example
 ## Run it on its OWN box (not the DB box)
 The relay is the DDoS-exposed, bandwidth-heavy component; the DB holds everyone's
 characters. Keep them on **separate** boxes. A small VPS (2 vCPU / a few GB / ~1 Gbit
-up) is plenty — the relay is single-threaded and I/O-bound, not CPU/RAM hungry.
+up) is plenty - the relay is single-threaded and I/O-bound, not CPU/RAM hungry.
 
 ## Requirements
 - A VPS (Debian/Ubuntu), Docker + the compose plugin.
-- One **UDP** port reachable from the internet (default 7777) — open it in the
+- One **UDP** port reachable from the internet (default 7777) - open it in the
   firewall / security group.
 
 ## Deploy

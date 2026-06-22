@@ -1,5 +1,5 @@
 # Self-contained relay image. Build context is THIS directory (src/), which holds
-# Program.cs + Relay.csproj + module_bindings/ — so the build never reaches outside
+# Program.cs + Relay.csproj + module_bindings/ - so the build never reaches outside
 # the context (the original all-in-one Dockerfile referenced ../companion and broke).
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src

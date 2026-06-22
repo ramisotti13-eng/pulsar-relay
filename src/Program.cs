@@ -11,7 +11,7 @@ namespace PulsarRelay;
 // peer needs an inbound/forwarded port. ENet runs unmodified on top.
 internal static class Program
 {
-    // Wire protocol — MUST match include/Network/RelayProtocol.h.
+    // Wire protocol - MUST match include/Network/RelayProtocol.h.
     private static readonly byte[] Magic = "PULSARLY"u8.ToArray(); // 8 bytes
     private const int  SessionBytes = 16;
     private const int  ControlLen   = 8 + 1 + SessionBytes; // 25
@@ -21,7 +21,7 @@ internal static class Program
     private const byte TypePing     = 4;   // tool→relay liveness/latency probe (echoed as Pong)
     private const byte TypePong     = 5;   // relay→tool reply (same nonce)
     private const long SessionTtlMs = 10 * 60 * 1000;
-    // SECURITY (F1) — unpaired/half-open sessions die fast so a control-packet flood
+    // SECURITY (F1) - unpaired/half-open sessions die fast so a control-packet flood
     // (spoofable source, 1 packet per distinct session key) can't lock the 4096-slot
     // table for the full 10-min TTL. Keyed off CreatedAt (NOT LastSeen) so re-sending
     // control can't keep a half-open slot alive. A real host→client handshake pairs in
@@ -31,9 +31,9 @@ internal static class Program
     private const long PinStaleMs   = 30_000;   // a slot may be taken over only after this idle (NAT rebind / restart)
     private const int  DefaultStatsPort = 7778; // internal read-only stats HTTP (monitoring)
 
-    private const int  MaxPeerSends = 3;        // bounded PEER resends per (re)pairing — beats loss, caps reflection
+    private const int  MaxPeerSends = 3;        // bounded PEER resends per (re)pairing - beats loss, caps reflection
 
-    // SECURITY (F3) — per-session forward-rate cap: the relay drops a session's
+    // SECURITY (F3) - per-session forward-rate cap: the relay drops a session's
     // datagrams once it exceeds this many forwarded bytes in a 1 s window. Caps a
     // single (possibly spoof-set-up) session from hogging relay bandwidth or being
     // used to reflect a high-rate flood at a victim. Generous vs real co-op traffic
@@ -44,7 +44,7 @@ internal static class Program
         long.TryParse(Environment.GetEnvironmentVariable("PULSAR_RELAY_MAXBPS"), out var _mbps) && _mbps >= 0
             ? _mbps : 4_000_000;
 
-    // LOAD REPORTING — a "comfortable" concurrent-session ceiling for THIS box (the
+    // LOAD REPORTING - a "comfortable" concurrent-session ceiling for THIS box (the
     // single-thread forward loop). Past it the relay reports Accepting=false in its
     // heartbeat so the tool routes new sessions to a less-busy relay. This is a soft,
     // operator-tunable hint, NOT the hard MaxSessions memory cap. 0 = disable the
@@ -94,7 +94,7 @@ internal static class Program
         int statsPort = int.TryParse(Environment.GetEnvironmentVariable("PULSAR_STATS_PORT"), out var sp) ? sp : DefaultStatsPort;
         new Thread(() => StatsServer(statsPort)) { IsBackground = true }.Start();
         // Phase 2: opt-in self-registration into the STDB relay master-list. Runs on
-        // its OWN task and never touches the UDP path — a registration failure must
+        // its OWN task and never touches the UDP path - a registration failure must
         // never take the relay down. Disabled unless PULSAR_RELAY_REGISTER=1.
         MaybeStartRegistration();
         using var sock = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
@@ -122,7 +122,7 @@ internal static class Program
             long now = sw.ElapsedMilliseconds;
 
             // Liveness/latency probe: the tool sends Magic+TypePing+16-byte nonce; we echo
-            // it straight back as TypePong. Stateless, no session — proves the relay is
+            // it straight back as TypePong. Stateless, no session - proves the relay is
             // reachable on its REAL UDP port and lets the tool measure RTT (ICMP is blocked
             // on most VPS). Reply is the same size to the sender only → no amplification.
             if (n == ControlLen && buf[8] == TypePing && MagicMatches(buf))
@@ -199,10 +199,10 @@ internal static class Program
                         sess.RateBytes += n;
                         if (owner.isHost) sess.H2C += n; else sess.C2H += n;   // count relayed game bytes
                     }
-                    // else: over the per-session cap this window — drop.
+                    // else: over the per-session cap this window - drop.
                 }
             }
-            // else: idle wake, or unknown source with no control yet — drop.
+            // else: idle wake, or unknown source with no control yet - drop.
 
             if (now - lastPublish >  1_000) { lastPublish = now; PublishStats(sessions, now); }
             if (now - lastSweep   > 15_000) { lastSweep   = now; Sweep(sessions, bySrc, now); }  // F1: sweep often enough to evict unpaired floods
@@ -224,7 +224,7 @@ internal static class Program
         foreach (var kv in sessions)
         {
             var s = kv.Value;
-            // Self-measured throughput over the (real) publish interval — robust
+            // Self-measured throughput over the (real) publish interval - robust
             // regardless of how often the monitor polls us.
             long tot = s.H2C + s.C2H, dt = now - s.LastPubMs;
             if (s.LastPubMs > 0 && dt > 0) s.Bps = (tot - s.LastPubTot) * 1000.0 / dt;
@@ -308,7 +308,7 @@ internal static class Program
                               Dictionary<IPEndPoint, (string, bool)> bySrc, long now)
     {
         // Evict: (a) any session idle past the full TTL, OR (b) a still-unpaired
-        // session (missing host or client) older than UnpairedTtlMs — the F1 anti-flood
+        // session (missing host or client) older than UnpairedTtlMs - the F1 anti-flood
         // rule, keyed off CreatedAt so refreshing control packets can't keep it alive.
         foreach (var kv in sessions.Where(kv =>
                      now - kv.Value.LastSeen > SessionTtlMs ||
@@ -351,7 +351,7 @@ internal static class Program
     // relay behaves exactly as before. Otherwise we connect to the STDB lobby DB on a
     // background task, RegisterRelay once connected, then RelayHeartbeat every 15 s.
     // EVERYTHING here is wrapped so a failure (no DB, bad key, network blip) only logs
-    // and is retried — it can never block or crash the UDP relay.
+    // and is retried - it can never block or crash the UDP relay.
     private const int RelayHeartbeatSeconds = 15;
 
     private static void MaybeStartRegistration()
@@ -368,12 +368,12 @@ internal static class Program
 
         if (string.IsNullOrWhiteSpace(host))
         {
-            Console.WriteLine("[relay] register: PULSAR_RELAY_PUBLIC_HOST not set — skipping master-list registration");
+            Console.WriteLine("[relay] register: PULSAR_RELAY_PUBLIC_HOST not set - skipping master-list registration");
             return;
         }
         if (string.IsNullOrWhiteSpace(apiKey))
         {
-            Console.WriteLine("[relay] register: PULSAR_RELAY_APIKEY not set — skipping master-list registration");
+            Console.WriteLine("[relay] register: PULSAR_RELAY_APIKEY not set - skipping master-list registration");
             return;
         }
 
@@ -401,7 +401,7 @@ internal static class Program
                     {
                         c.Reducers.RegisterRelay(name, region, host, apiKey);
                         registered = true;
-                        Console.WriteLine($"[relay] register: connected ({identity}) — RegisterRelay sent");
+                        Console.WriteLine($"[relay] register: connected ({identity}) - RegisterRelay sent");
                     }
                     catch (Exception ex) { Console.WriteLine($"[relay] register: RegisterRelay failed: {ex.Message}"); }
                 })
@@ -554,7 +554,7 @@ internal static class Program
         }
         catch (SocketException) { Console.WriteLine("[probe] FAIL: client->host not forwarded"); return 1; }
 
-        Console.WriteLine("[probe] PASS — live relay reachable and forwarding both directions");
+        Console.WriteLine("[probe] PASS - live relay reachable and forwarding both directions");
         return 0;
     }
 }

@@ -1,12 +1,12 @@
-# PULSAR NAT relay — standalone deployment (one relay per box).
+# PULSAR NAT relay - standalone deployment (one relay per box).
 #
-# The relay is raw UDP (ENet game traffic) — NO TLS/Caddy needed. It only forwards
+# The relay is raw UDP (ENet game traffic) - NO TLS/Caddy needed. It only forwards
 # packets for sessions whose direct P2P hole-punch failed, and self-registers into the
 # official DB so the tool's server browser can list it (with live load) and auto-pick
 # the least-busy one.
 #
 # Topology: publish ONE UDP port (the game port). The relay connects OUT to the DB
-# over wss for registration/heartbeat — no inbound DB port here. Put this on its OWN
+# over wss for registration/heartbeat - no inbound DB port here. Put this on its OWN
 # box, separate from the DB (the relay is the DDoS-exposed, bandwidth-heavy component).
 #
 # Setup:  cp .env.example .env  → edit  → docker compose up -d  → open the UDP port.
