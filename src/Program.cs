@@ -18,6 +18,8 @@ internal static class Program
     private const byte TypeRegister = 1;
     private const byte TypeJoin     = 2;
     private const byte TypePeer     = 3;
+    private const byte TypePing     = 4;   // tool→relay liveness/latency probe (echoed as Pong)
+    private const byte TypePong     = 5;   // relay→tool reply (same nonce)
     private const long SessionTtlMs = 10 * 60 * 1000;
     // SECURITY (F1) — unpaired/half-open sessions die fast so a control-packet flood
     // (spoofable source, 1 packet per distinct session key) can't lock the 4096-slot
@@ -118,6 +120,17 @@ internal static class Program
             try { n = sock.ReceiveFrom(buf, ref remote); }
             catch (SocketException) { n = -1; }   // idle-wake timeout or ICMP port-unreachable
             long now = sw.ElapsedMilliseconds;
+
+            // Liveness/latency probe: the tool sends Magic+TypePing+16-byte nonce; we echo
+            // it straight back as TypePong. Stateless, no session — proves the relay is
+            // reachable on its REAL UDP port and lets the tool measure RTT (ICMP is blocked
+            // on most VPS). Reply is the same size to the sender only → no amplification.
+            if (n == ControlLen && buf[8] == TypePing && MagicMatches(buf))
+            {
+                buf[8] = TypePong;
+                try { sock.SendTo(buf, n, SocketFlags.None, remote); } catch { /* best-effort */ }
+                continue;
+            }
 
             if (n > 0 && IsControl(buf, n, out byte type, out string key))
             {
@@ -273,11 +286,18 @@ internal static class Program
         }
     }
 
+    // True if the first 8 bytes are our magic. Cheap discriminator for control/ping.
+    private static bool MagicMatches(byte[] b)
+    {
+        for (int i = 0; i < Magic.Length; i++) if (b[i] != Magic[i]) return false;
+        return true;
+    }
+
     private static bool IsControl(byte[] b, int n, out byte type, out string key)
     {
         type = 0; key = "";
         if (n != ControlLen) return false;
-        for (int i = 0; i < Magic.Length; i++) if (b[i] != Magic[i]) return false;
+        if (!MagicMatches(b)) return false;
         type = b[8];
         if (type != TypeRegister && type != TypeJoin) return false;
         key = Convert.ToHexString(b, 9, SessionBytes);
