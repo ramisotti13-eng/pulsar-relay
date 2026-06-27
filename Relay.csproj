@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>PulsarRelay</RootNamespace>
+    <AssemblyName>PulsarRelay</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Used only for the optional master-list self-registration. The generated
+         SpacetimeDB bindings are vendored under module_bindings/ and are picked up
+         automatically by the SDK default compile items. Regenerate the bindings
+         with `spacetime generate`. -->
+    <PackageReference Include="SpacetimeDB.ClientSDK" Version="2.5.*" />
+  </ItemGroup>
+</Project>
