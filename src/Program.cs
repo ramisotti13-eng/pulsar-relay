@@ -28,6 +28,7 @@ internal static class Program
     // seconds, so 60 s is generous. Paired/forwarding sessions keep the full TTL.
     private const long UnpairedTtlMs = 60_000;
     private const int  MaxSessions  = 4096;     // memory-DoS cap
+    private const int  MaxUnpairedPerIp = 64;   // SECURITY - one source IP can't fill the table with half-open sessions
     private const long PinStaleMs   = 30_000;   // a slot may be taken over only after this idle (NAT rebind / restart)
     private const int  DefaultStatsPort = 7778; // internal read-only stats HTTP (monitoring)
 
@@ -110,7 +111,7 @@ internal static class Program
         var bySrc    = new Dictionary<IPEndPoint, (string key, bool isHost)>();
         var sw = Stopwatch.StartNew();
         long lastSweep = 0, lastPublish = 0;
-        var buf = new byte[2048];
+        var buf = new byte[65535];   // full UDP datagram - never truncate a legit large (save-bridge) packet
         EndPoint remote = new IPEndPoint(IPAddress.Any, 0);
         try { sock.ReceiveTimeout = 1000; } catch { /* ignore */ }   // wake ~1/s when idle to publish stats/sweep
 
@@ -121,6 +122,12 @@ internal static class Program
             catch (SocketException) { n = -1; }   // idle-wake timeout or ICMP port-unreachable
             long now = sw.ElapsedMilliseconds;
 
+            // SECURITY/robustness: a single malformed datagram or a transient SendTo/
+            // MapToIPv4 exception must NEVER escape the loop - that would leave a
+            // dead-but-running relay (process up, forwarding nothing) for everyone. Guard
+            // the entire per-iteration body; log and keep forwarding.
+            try
+            {
             // Liveness/latency probe: the tool sends Magic+TypePing+16-byte nonce; we echo
             // it straight back as TypePong. Stateless, no session - proves the relay is
             // reachable on its REAL UDP port and lets the tool measure RTT (ICMP is blocked
@@ -134,7 +141,8 @@ internal static class Program
 
             if (n > 0 && IsControl(buf, n, out byte type, out string key))
             {
-                if (!sessions.TryGetValue(key, out var s) && sessions.Count < MaxSessions)
+                if (!sessions.TryGetValue(key, out var s) && sessions.Count < MaxSessions
+                    && UnpairedFromIp(sessions, ((IPEndPoint)remote).Address) < MaxUnpairedPerIp)
                 {
                     s = new Session { CreatedAt = now }; sessions[key] = s;
                     _totalSessions++;
@@ -149,7 +157,11 @@ internal static class Program
                     bool epChanged = false;
                     if (type == TypeRegister)
                     {
-                        if (s.Host == null || s.Host.Equals(ep) || now - s.HostSeen > PinStaleMs)
+                        // Takeover of an idle slot is allowed only from the SAME IP (a NAT
+                        // rebind keeps the IP, changes the port). A different IP that learned
+                        // the session key therefore cannot hijack/redirect the pair.
+                        if (s.Host == null || s.Host.Equals(ep)
+                            || (now - s.HostSeen > PinStaleMs && s.Host.Address.Equals(ep.Address)))
                         {
                             if (s.Host == null || !s.Host.Equals(ep)) epChanged = true;
                             if (s.Host != null && !s.Host.Equals(ep)) bySrc.Remove(s.Host);
@@ -158,7 +170,8 @@ internal static class Program
                     }
                     else
                     {
-                        if (s.Client == null || s.Client.Equals(ep) || now - s.ClientSeen > PinStaleMs)
+                        if (s.Client == null || s.Client.Equals(ep)
+                            || (now - s.ClientSeen > PinStaleMs && s.Client.Address.Equals(ep.Address)))
                         {
                             if (s.Client == null || !s.Client.Equals(ep)) epChanged = true;
                             if (s.Client != null && !s.Client.Equals(ep)) bySrc.Remove(s.Client);
@@ -206,6 +219,8 @@ internal static class Program
 
             if (now - lastPublish >  1_000) { lastPublish = now; PublishStats(sessions, now); }
             if (now - lastSweep   > 15_000) { lastSweep   = now; Sweep(sessions, bySrc, now); }  // F1: sweep often enough to evict unpaired floods
+            }
+            catch (Exception ex) { Console.WriteLine($"[relay] loop error (ignored, keep forwarding): {ex.Message}"); }
         }
     }
 
@@ -302,6 +317,20 @@ internal static class Program
         if (type != TypeRegister && type != TypeJoin) return false;
         key = Convert.ToHexString(b, 9, SessionBytes);
         return true;
+    }
+
+    // Count still-unpaired sessions that already own an endpoint from this IP. Used to
+    // stop ONE source IP from filling the table with half-open sessions before the
+    // unpaired-TTL sweep can evict them (per-IP flood cap).
+    private static int UnpairedFromIp(Dictionary<string, Session> sessions, IPAddress ip)
+    {
+        int c = 0;
+        foreach (var s in sessions.Values)
+            if ((s.Host == null || s.Client == null)
+                && ((s.Host != null && s.Host.Address.Equals(ip)) ||
+                    (s.Client != null && s.Client.Address.Equals(ip))))
+                c++;
+        return c;
     }
 
     private static void Sweep(Dictionary<string, Session> sessions,
