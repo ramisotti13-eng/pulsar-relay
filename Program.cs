@@ -415,39 +415,81 @@ internal static class Program
         Console.WriteLine($"[relay] register: master-list registration enabled (db={db} region={region} host={host})");
     }
 
+    // Thread-safe connection state shared between the FrameTick loop and the SDK
+    // callbacks (OnConnect/OnDisconnect/OnConnectError may fire on the network thread).
+    private sealed class ConnState
+    {
+        public volatile bool Registered;   // RegisterRelay has been sent on this connection
+        public volatile bool Dead;         // connection dropped or errored - tear down + reconnect
+    }
+
+    private const int ReconnectMinMs = 1_000;    // first retry delay after a drop
+    private const int ReconnectMaxMs = 30_000;   // backoff ceiling
+
     private static void RegistrationLoop(string uri, string db, string name, string region,
                                          string host, string apiKey)
     {
-        try
+        // Outer loop: the STDB server can close the WebSocket at any time (its restart, a
+        // timeout, a network blip). The SDK does NOT reconnect on its own, so we rebuild the
+        // whole connection on every drop, with exponential backoff. This loop only ever
+        // exits if the process exits - registration must self-heal without a container restart.
+        int backoffMs = ReconnectMinMs;
+        while (true)
         {
-            bool registered = false;
-            var conn = DbConnection.Builder()
-                .WithUri(uri)
-                .WithDatabaseName(db)
-                .OnConnect((c, identity, _) =>
-                {
-                    try
+            var st = new ConnState();
+            DbConnection conn;
+            try
+            {
+                conn = DbConnection.Builder()
+                    .WithUri(uri)
+                    .WithDatabaseName(db)
+                    .OnConnect((c, identity, _) =>
                     {
-                        c.Reducers.RegisterRelay(name, region, host, apiKey);
-                        registered = true;
-                        Console.WriteLine($"[relay] register: connected ({identity}) - RegisterRelay sent");
-                    }
-                    catch (Exception ex) { Console.WriteLine($"[relay] register: RegisterRelay failed: {ex.Message}"); }
-                })
-                .OnConnectError(e => Console.WriteLine($"[relay] register: connect error: {e.Message}"))
-                .OnDisconnect((_, err) =>
-                {
-                    if (err is not null) Console.WriteLine($"[relay] register: disconnected: {err}");
-                })
-                .Build();
+                        try
+                        {
+                            c.Reducers.RegisterRelay(name, region, host, apiKey);
+                            st.Registered = true;
+                            Console.WriteLine($"[relay] register: connected ({identity}) - RegisterRelay sent");
+                        }
+                        catch (Exception ex) { Console.WriteLine($"[relay] register: RegisterRelay failed: {ex.Message}"); }
+                    })
+                    .OnConnectError(e =>
+                    {
+                        Console.WriteLine($"[relay] register: connect error: {e.Message}");
+                        st.Dead = true;
+                    })
+                    .OnDisconnect((_, err) =>
+                    {
+                        Console.WriteLine(err is not null
+                            ? $"[relay] register: disconnected: {err}"
+                            : "[relay] register: disconnected");
+                        st.Dead = true;
+                    })
+                    .Build();
+            }
+            catch (Exception ex)
+            {
+                // Build itself failed (e.g. DNS/connect refused) - back off and retry.
+                Console.WriteLine($"[relay] register: connect failed: {ex.Message} - retry in {backoffMs / 1000}s");
+                Thread.Sleep(backoffMs);
+                backoffMs = Math.Min(ReconnectMaxMs, backoffMs * 2);
+                continue;
+            }
 
             var sw = Stopwatch.StartNew();
             long lastBeat = 0;
-            while (true)
+            // Inner loop: tick + heartbeat until the connection dies, then fall through to reconnect.
+            while (!st.Dead)
             {
-                try { conn.FrameTick(); } catch (Exception ex) { Console.WriteLine($"[relay] register: tick error: {ex.Message}"); }
+                try { conn.FrameTick(); }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[relay] register: tick error: {ex.Message}");
+                    st.Dead = true;
+                    break;
+                }
                 long now = sw.ElapsedMilliseconds;
-                if (registered && now - lastBeat >= RelayHeartbeatSeconds * 1000)
+                if (st.Registered && now - lastBeat >= RelayHeartbeatSeconds * 1000)
                 {
                     lastBeat = now;
                     int  sess = _curSessions;
@@ -460,13 +502,16 @@ internal static class Program
                     try { conn.Reducers.RelayHeartbeat((uint)sess, (uint)Math.Max(0, SoftCap), (uint)loadPct, accepting); }
                     catch (Exception ex) { Console.WriteLine($"[relay] register: heartbeat failed: {ex.Message}"); }
                 }
+                // A connection that stayed up long enough to register is healthy: reset backoff.
+                if (st.Registered) backoffMs = ReconnectMinMs;
                 Thread.Sleep(100);
             }
-        }
-        catch (Exception ex)
-        {
-            // Last-resort guard: registration is best-effort and must never crash the relay.
-            Console.WriteLine($"[relay] register: registration loop stopped: {ex.Message}");
+
+            // Connection dropped - close it cleanly and reconnect after a backoff.
+            try { conn.Disconnect(); } catch { /* already dead, best-effort */ }
+            Console.WriteLine($"[relay] register: reconnecting in {backoffMs / 1000}s");
+            Thread.Sleep(backoffMs);
+            backoffMs = Math.Min(ReconnectMaxMs, backoffMs * 2);
         }
     }
 
